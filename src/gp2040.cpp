@@ -16,6 +16,7 @@
 #include "addonmanager.h"
 #include "types.h"
 #include "usbhostmanager.h"
+#include "webconfig_uart.h"
 
 // Inputs for Core0
 #include "addons/absolute_analog.h"
@@ -102,6 +103,7 @@ void GP2040::setup() {
 	// now we can load the latest configured profile, which will map the
 	// new set of GPIOs to use...
     this->initializeStandardGpio();
+	controllerUartBridge.update(Storage::getInstance().getProfilePinMappings());
 
 	// Initialize our ADC (various add-ons)
 	adc_init();
@@ -289,6 +291,8 @@ void __not_in_flash_func(GP2040::run)() {
 
 	while (1) { // LOOP
 		this->getReinitGamepad(gamepad);
+		controllerUartBridge.update(Storage::getInstance().getProfilePinMappings());
+		webconfigUartProcess(controllerUartBridge.isEnabled());
 
 		memcpy(&prevState, &gamepad->state, sizeof(GamepadState));
 
@@ -329,6 +333,7 @@ void __not_in_flash_func(GP2040::run)() {
 
 		// Copy Processed Gamepad for Core1 (race condition otherwise)
 		memcpy(&processedGamepad->state, &gamepad->state, sizeof(GamepadState));
+		controllerUartBridge.send(gamepad->state);
 
 		// USB function input steps. Buttons they take are hidden from the
 		// input driver and restored after it.

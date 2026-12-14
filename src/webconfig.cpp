@@ -32,12 +32,15 @@
 // HTTPD Includes
 #include <ArduinoJson.h>
 #include "rndis.h"
+extern "C" {
 #include "fs.h"
+}
 #include "fscustom.h"
 #include "fsdata.h"
 #include "lwip/apps/httpd.h"
 #include "lwip/def.h"
 #include "lwip/mem.h"
+#include "hardware/uart.h"
 #include "advanced_socd.h"
 #include "addons/absolute_analog.h"
 #include "addons/input_macro.h"
@@ -3764,4 +3767,224 @@ void fs_close_custom(struct fs_file *file)
         delete static_cast<std::string*>(file->pextension);
         file->pextension = NULL;
     }
+}
+
+namespace
+{
+constexpr uint8_t UART_WEB_REQUEST_SYNC = 0xA6;
+constexpr uint8_t UART_WEB_RESPONSE_SYNC = 0xA7;
+constexpr uint8_t UART_WEB_RESPONSE_CHUNK_SYNC = 0xA8;
+constexpr size_t UART_WEB_HEADER_SIZE = 6;
+constexpr size_t UART_WEB_MAX_URI_SIZE = 255;
+constexpr size_t UART_WEB_MAX_BODY_SIZE = LWIP_HTTPD_POST_MAX_PAYLOAD_LEN;
+constexpr size_t UART_WEB_RX_BUFFER_SIZE =
+	UART_WEB_HEADER_SIZE + UART_WEB_MAX_URI_SIZE + UART_WEB_MAX_BODY_SIZE + 2;
+constexpr size_t UART_WEB_RESPONSE_CHUNK_SIZE = 64;
+
+uint8_t uartWebRequest[UART_WEB_RX_BUFFER_SIZE];
+size_t uartWebRequestLength = 0;
+size_t uartWebRequestExpectedLength = 0;
+absolute_time_t uartWebRequestStarted = nil_time;
+fs_file uartWebResponseFile = {};
+bool uartWebResponseActive = false;
+bool uartWebResponseNeedsClose = false;
+
+uint16_t uartWebCrc16(const uint8_t* data, size_t length)
+{
+	uint16_t crc = 0xFFFF;
+	for (size_t i = 0; i < length; i++)
+	{
+		crc ^= data[i];
+		for (uint8_t bit = 0; bit < 8; bit++)
+			crc = (crc & 1) ? static_cast<uint16_t>((crc >> 1) ^ 0xA001) : static_cast<uint16_t>(crc >> 1);
+	}
+	return crc;
+}
+
+uint8_t uartWebCrc8(const uint8_t* data, size_t length)
+{
+	uint8_t crc = 0;
+	for (size_t i = 0; i < length; i++)
+	{
+		crc ^= data[i];
+		for (uint8_t bit = 0; bit < 8; bit++)
+			crc = (crc & 0x80) ? static_cast<uint8_t>((crc << 1) ^ 0x07) : static_cast<uint8_t>(crc << 1);
+	}
+	return crc;
+}
+
+void uartWebBeginResponse(const char* data, size_t length)
+{
+	uartWebResponseFile = {};
+	uartWebResponseFile.data = data;
+	uartWebResponseFile.len = static_cast<int>(length);
+	uartWebResponseActive = true;
+	uartWebResponseNeedsClose = false;
+	uint8_t header[5] = {
+		UART_WEB_RESPONSE_SYNC,
+		static_cast<uint8_t>(length),
+		static_cast<uint8_t>(length >> 8),
+		static_cast<uint8_t>(length >> 16),
+		static_cast<uint8_t>(length >> 24)
+	};
+	uart_write_blocking(uart1, header, sizeof(header));
+}
+
+void uartWebRejectRequest(const char* status)
+{
+	static char response[128];
+	const int responseLength = snprintf(
+		response, sizeof(response),
+		"HTTP/1.0 %s\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+		status);
+	uartWebBeginResponse(response, static_cast<size_t>(responseLength));
+}
+
+void uartWebDispatchRequest()
+{
+	const uint8_t method = uartWebRequest[1];
+	const size_t uriLength = uartWebRequest[2] | (static_cast<size_t>(uartWebRequest[3]) << 8);
+	const size_t bodyLength = uartWebRequest[4] | (static_cast<size_t>(uartWebRequest[5]) << 8);
+	const uint16_t receivedCrc = uartWebRequest[uartWebRequestLength - 2] |
+		(static_cast<uint16_t>(uartWebRequest[uartWebRequestLength - 1]) << 8);
+
+	if (receivedCrc != uartWebCrc16(uartWebRequest, uartWebRequestLength - 2))
+	{
+		uartWebRejectRequest("400 Bad Request");
+		return;
+	}
+	if ((method != 1 && method != 2) || uriLength == 0 ||
+		(method == 1 && bodyLength != 0))
+	{
+		uartWebRejectRequest("400 Bad Request");
+		return;
+	}
+
+	char uri[UART_WEB_MAX_URI_SIZE + 1];
+	memcpy(uri, uartWebRequest + UART_WEB_HEADER_SIZE, uriLength);
+	uri[uriLength] = '\0';
+	if (char* query = strchr(uri, '?'))
+		*query = '\0';
+
+	http_post_uri = uri;
+	http_post_payload_len = bodyLength;
+	memset(http_post_payload, 0, sizeof(http_post_payload));
+	if (bodyLength > 0)
+		memcpy(http_post_payload, uartWebRequest + UART_WEB_HEADER_SIZE + uriLength, bodyLength);
+
+	if (fs_open(&uartWebResponseFile, uri) != ERR_OK)
+	{
+		uartWebRejectRequest("404 Not Found");
+		return;
+	}
+
+	uartWebResponseFile.index = 0;
+	uartWebResponseActive = true;
+	uartWebResponseNeedsClose = true;
+	const uint32_t responseLength = static_cast<uint32_t>(uartWebResponseFile.len);
+	uint8_t header[5] = {
+		UART_WEB_RESPONSE_SYNC,
+		static_cast<uint8_t>(responseLength),
+		static_cast<uint8_t>(responseLength >> 8),
+		static_cast<uint8_t>(responseLength >> 16),
+		static_cast<uint8_t>(responseLength >> 24)
+	};
+	uart_write_blocking(uart1, header, sizeof(header));
+}
+
+void uartWebSendResponseChunk()
+{
+	const size_t remaining = static_cast<size_t>(uartWebResponseFile.len) - uartWebResponseFile.index;
+	if (remaining == 0)
+	{
+		if (uartWebResponseNeedsClose)
+			fs_close(&uartWebResponseFile);
+		uartWebResponseActive = false;
+		uartWebResponseNeedsClose = false;
+		return;
+	}
+
+	const size_t chunkLength = std::min(remaining, UART_WEB_RESPONSE_CHUNK_SIZE);
+	uint8_t frame[UART_WEB_RESPONSE_CHUNK_SIZE + 3];
+	frame[0] = UART_WEB_RESPONSE_CHUNK_SYNC;
+	frame[1] = static_cast<uint8_t>(chunkLength);
+	memcpy(frame + 2, uartWebResponseFile.data + uartWebResponseFile.index, chunkLength);
+	frame[chunkLength + 2] = uartWebCrc8(frame, chunkLength + 2);
+	uart_write_blocking(uart1, frame, chunkLength + 3);
+	uartWebResponseFile.index += chunkLength;
+}
+}
+
+void webconfigUartProcess(bool uartEnabled)
+{
+	if (!uartEnabled)
+	{
+		uartWebRequestLength = 0;
+		uartWebRequestExpectedLength = 0;
+		uartWebRequestStarted = nil_time;
+		if (uartWebResponseNeedsClose)
+			fs_close(&uartWebResponseFile);
+		uartWebResponseActive = false;
+		uartWebResponseNeedsClose = false;
+		return;
+	}
+
+	if (uartWebResponseActive)
+	{
+		uartWebSendResponseChunk();
+		return;
+	}
+
+	if (uartWebRequestLength > 0 && !is_nil_time(uartWebRequestStarted) &&
+		absolute_time_diff_us(uartWebRequestStarted, get_absolute_time()) > 5000000)
+	{
+		uartWebRequestLength = 0;
+		uartWebRequestExpectedLength = 0;
+		uartWebRequestStarted = nil_time;
+	}
+
+	while (uart_is_readable(uart1))
+	{
+		const uint8_t value = static_cast<uint8_t>(uart_getc(uart1));
+		if (uartWebRequestLength == 0)
+		{
+			if (value != UART_WEB_REQUEST_SYNC)
+				continue;
+			uartWebRequestStarted = get_absolute_time();
+		}
+
+		if (uartWebRequestLength >= sizeof(uartWebRequest))
+		{
+			uartWebRequestLength = 0;
+			uartWebRequestExpectedLength = 0;
+			uartWebRequestStarted = nil_time;
+			continue;
+		}
+
+		uartWebRequest[uartWebRequestLength++] = value;
+		if (uartWebRequestLength == UART_WEB_HEADER_SIZE)
+		{
+			const size_t uriLength = uartWebRequest[2] | (static_cast<size_t>(uartWebRequest[3]) << 8);
+			const size_t bodyLength = uartWebRequest[4] | (static_cast<size_t>(uartWebRequest[5]) << 8);
+			if (uriLength == 0 || uriLength > UART_WEB_MAX_URI_SIZE || bodyLength > UART_WEB_MAX_BODY_SIZE)
+			{
+				uartWebRequestLength = 0;
+				uartWebRequestExpectedLength = 0;
+				uartWebRequestStarted = nil_time;
+				continue;
+			}
+			uartWebRequestExpectedLength = UART_WEB_HEADER_SIZE + uriLength + bodyLength + 2;
+		}
+
+		if (uartWebRequestExpectedLength != 0 &&
+			uartWebRequestLength == uartWebRequestExpectedLength)
+		{
+			uartWebDispatchRequest();
+			uartWebRequestLength = 0;
+			uartWebRequestExpectedLength = 0;
+			uartWebRequestStarted = nil_time;
+			if (uartWebResponseActive)
+				return;
+		}
+	}
 }
