@@ -327,6 +327,7 @@ void __not_in_flash_func(GP2040::run)() {
 		// (Post) Process for add-ons
 		addons.ProcessAddons();
 
+		controllerUartBridge.send(gamepad->state);
 		gamepad->hotkey(); 	// check for MPGS hotkeys
 		rebootHotkeys.process(gamepad, configMode);
 
@@ -334,7 +335,6 @@ void __not_in_flash_func(GP2040::run)() {
 
 		// Copy Processed Gamepad for Core1 (race condition otherwise)
 		memcpy(&processedGamepad->state, &gamepad->state, sizeof(GamepadState));
-		controllerUartBridge.send(gamepad->state);
 
 		// USB function input steps. Buttons they take are hidden from the
 		// input driver and restored after it.
