@@ -23,7 +23,6 @@ private:
 	enum class State
 	{
 		DISABLED,
-		WAITING_FOR_USB,
 		WAITING_FOR_SLEEP_ACK,
 		RUNNING,
 		WAITING_TO_SHUTDOWN,
@@ -38,7 +37,6 @@ private:
 	uint8_t requestedCommand = 0;
 	uint8_t ackPacket[3] = {};
 	uint8_t ackPacketLength = 0;
-	absolute_time_t decisionStarted = nil_time;
 	absolute_time_t shutdownTime = nil_time;
 	absolute_time_t lastSendTime = nil_time;
 	absolute_time_t startHoldTime = nil_time;

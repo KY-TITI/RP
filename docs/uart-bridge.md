@@ -10,20 +10,19 @@ The Pico sends the processed digital gamepad state to an ESP32-S3 over UART1:
 - Reports are sent at up to 1 kHz.
 
 On each Pico boot, UART is initialized after TinyUSB starts and controller
-reports begin immediately. During the first five seconds, GP2040-CE checks
-whether TinyUSB has mounted on a USB host. If mounted, it sends one sleep
-command and waits for a valid acknowledgement before stopping UART. If no host
-mounts, it sends no control command and continues normal UART reports. If the
-sleep acknowledgement is missing, UART remains enabled and controller reports
-stay paused. After a sleep acknowledgement, the Pico waits 250 ms before
-deinitializing UART.
+reports begin immediately. If TinyUSB reports that a host has mounted the Pico,
+GP2040-CE sends one sleep command and waits for a valid acknowledgement before
+stopping UART. With no USB host mount, it sends no control command and
+continues normal UART reports. If the sleep acknowledgement is missing, UART
+remains enabled and controller reports stay paused. After a sleep
+acknowledgement, the Pico waits 250 ms before deinitializing UART.
 
 The sleep command frame is `0xA9`, command `2`, and CRC-8/ATM over the first
 two bytes. The ESP32-S3 replies with `0xAA`, acknowledged command `2`, and
 CRC-8/ATM over the first two bytes. The ESP32-S3 starts BLE normally on power
 up; the sleep command disables BLE and enters Deep sleep with no configured
-wake source. Restoring power restarts it. USB mode is detected per boot only,
-not by monitoring USB removal.
+wake source. Restoring power restarts it. USB mount is acted on once; the Pico
+does not monitor USB removal.
 
 Each 8-byte report is:
 

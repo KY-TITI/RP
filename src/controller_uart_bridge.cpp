@@ -14,7 +14,6 @@ constexpr uint UART_RX_PIN = 5;
 constexpr uint UART_BAUD_RATE = 1000000;
 constexpr int64_t PACKET_INTERVAL_US = 1000;
 constexpr int64_t HOTKEY_HOLD_US = 5000000;
-constexpr int64_t USB_ENUMERATION_TIMEOUT_US = 5000000;
 constexpr int64_t UART_SHUTDOWN_GRACE_US = 250000;
 constexpr uint8_t PACKET_SYNC = 0xA5;
 constexpr uint8_t CONTROL_COMMAND_SYNC = 0xA9;
@@ -57,8 +56,7 @@ void ControllerUartBridge::begin(const GpioMappingInfo* pinMappings)
 	uart_set_fifo_enabled(uart1, true);
 
 	enabled = true;
-	state = State::WAITING_FOR_USB;
-	decisionStarted = get_absolute_time();
+	state = State::RUNNING;
 }
 
 void ControllerUartBridge::sendControlCommand(uint8_t command)
@@ -102,16 +100,11 @@ void ControllerUartBridge::update(const GpioMappingInfo* pinMappings, bool usbMo
 	const absolute_time_t now = get_absolute_time();
 	switch (state)
 	{
-		case State::WAITING_FOR_USB:
+		case State::RUNNING:
 			if (usbMounted)
 			{
 				state = State::WAITING_FOR_SLEEP_ACK;
 				sendControlCommand(CONTROL_COMMAND_SLEEP);
-			}
-			else if (absolute_time_diff_us(decisionStarted, now) >= USB_ENUMERATION_TIMEOUT_US)
-			{
-				state = State::RUNNING;
-				lastSendTime = nil_time;
 			}
 			break;
 
@@ -128,7 +121,6 @@ void ControllerUartBridge::update(const GpioMappingInfo* pinMappings, bool usbMo
 
 		case State::DISABLED:
 		case State::HOST_SLEEPING:
-		case State::RUNNING:
 			break;
 	}
 }
@@ -167,7 +159,7 @@ bool ControllerUartBridge::consumeControlAckByte(uint8_t value)
 
 void ControllerUartBridge::send(const GamepadState& state)
 {
-	if (!enabled || (this->state != State::WAITING_FOR_USB && this->state != State::RUNNING))
+	if (!enabled || this->state != State::RUNNING)
 		return;
 
 	const absolute_time_t now = get_absolute_time();
