@@ -19,7 +19,6 @@ constexpr int64_t UART_SHUTDOWN_GRACE_US = 250000;
 constexpr uint8_t PACKET_SYNC = 0xA5;
 constexpr uint8_t CONTROL_COMMAND_SYNC = 0xA9;
 constexpr uint8_t CONTROL_ACK_SYNC = 0xAA;
-constexpr uint8_t CONTROL_COMMAND_RUN = 1;
 constexpr uint8_t CONTROL_COMMAND_SLEEP = 2;
 constexpr uint8_t UART_FUNCTION_BUTTON = 1 << 0;
 constexpr uint8_t UART_BLUETOOTH_TOGGLE = 1 << 1;
@@ -111,12 +110,11 @@ void ControllerUartBridge::update(const GpioMappingInfo* pinMappings, bool usbMo
 			}
 			else if (absolute_time_diff_us(decisionStarted, now) >= USB_ENUMERATION_TIMEOUT_US)
 			{
-				state = State::WAITING_FOR_RUN_ACK;
-				sendControlCommand(CONTROL_COMMAND_RUN);
+				state = State::RUNNING;
+				lastSendTime = nil_time;
 			}
 			break;
 
-		case State::WAITING_FOR_RUN_ACK:
 		case State::WAITING_FOR_SLEEP_ACK:
 			break;
 
@@ -137,7 +135,7 @@ void ControllerUartBridge::update(const GpioMappingInfo* pinMappings, bool usbMo
 
 bool ControllerUartBridge::consumeControlAckByte(uint8_t value)
 {
-	if (state != State::WAITING_FOR_RUN_ACK && state != State::WAITING_FOR_SLEEP_ACK)
+	if (state != State::WAITING_FOR_SLEEP_ACK)
 		return false;
 
 	if (ackPacketLength == 0)
@@ -159,12 +157,7 @@ bool ControllerUartBridge::consumeControlAckByte(uint8_t value)
 	if (!valid)
 		return true;
 
-	if (requestedCommand == CONTROL_COMMAND_RUN)
-	{
-		state = State::RUNNING;
-		lastSendTime = nil_time;
-	}
-	else if (requestedCommand == CONTROL_COMMAND_SLEEP)
+	if (requestedCommand == CONTROL_COMMAND_SLEEP)
 	{
 		shutdownTime = make_timeout_time_us(UART_SHUTDOWN_GRACE_US);
 		state = State::WAITING_TO_SHUTDOWN;
@@ -174,7 +167,7 @@ bool ControllerUartBridge::consumeControlAckByte(uint8_t value)
 
 void ControllerUartBridge::send(const GamepadState& state)
 {
-	if (!enabled || this->state != State::RUNNING)
+	if (!enabled || (this->state != State::WAITING_FOR_USB && this->state != State::RUNNING))
 		return;
 
 	const absolute_time_t now = get_absolute_time();

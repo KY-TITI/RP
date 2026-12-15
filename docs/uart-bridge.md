@@ -9,21 +9,20 @@ The Pico sends the processed digital gamepad state to an ESP32-S3 over UART1:
 - Baud rate: 1,000,000; 8 data bits, no parity, 1 stop bit.
 - Reports are sent at up to 1 kHz.
 
-On each Pico boot, UART is initialized after TinyUSB starts. GP2040-CE waits up
-to five seconds for the USB device to become mounted by a host. If mounted, it
-sends the ESP32-S3 a sleep command and waits for a valid acknowledgement before
-stopping UART. It leaves UART running if no host mounts, sends a run command,
-and begins controller reports after the ESP32-S3 acknowledges. Each control
-command is sent once. If no acknowledgement arrives, the Pico keeps UART
-enabled and waits without retransmitting or sending controller reports. A
-sleep acknowledgement is followed by a 250 ms guard interval before the Pico
-deinitializes UART.
+On each Pico boot, UART is initialized after TinyUSB starts and controller
+reports begin immediately. During the first five seconds, GP2040-CE checks
+whether TinyUSB has mounted on a USB host. If mounted, it sends one sleep
+command and waits for a valid acknowledgement before stopping UART. If no host
+mounts, it sends no control command and continues normal UART reports. If the
+sleep acknowledgement is missing, UART remains enabled and controller reports
+stay paused. After a sleep acknowledgement, the Pico waits 250 ms before
+deinitializing UART.
 
-The control command frame is `0xA9`, command (`1` run, `2` deep sleep), and
-CRC-8/ATM over the first two bytes. The ESP32-S3 replies with `0xAA`, the
-acknowledged command, and CRC-8/ATM over the first two bytes. The ESP32-S3 does
-not start BLE until it receives the run command. Deep sleep has no configured
-wake source; restoring power restarts it. USB mode is detected per boot only,
+The sleep command frame is `0xA9`, command `2`, and CRC-8/ATM over the first
+two bytes. The ESP32-S3 replies with `0xAA`, acknowledged command `2`, and
+CRC-8/ATM over the first two bytes. The ESP32-S3 starts BLE normally on power
+up; the sleep command disables BLE and enters Deep sleep with no configured
+wake source. Restoring power restarts it. USB mode is detected per boot only,
 not by monitoring USB removal.
 
 Each 8-byte report is:
@@ -38,10 +37,9 @@ Each 8-byte report is:
 
 UART is enabled only when both GP4 and GP5 have the `NONE` action in the active
 pin mapping. If either pin is assigned to a button or add-on, the UART bridge
-does not start and the ESP32-S3 will wait for a control command. Changing the
-mapping requires a restart for the UART to take effect. On the stock Pico
-mapping GP4 and GP5 are Right and Left, so those actions must be unassigned
-before using the UART bridge.
+does not start. Changing the mapping requires a restart for the UART to take
+effect. On the stock Pico mapping GP4 and GP5 are Right and Left, so those
+actions must be unassigned before using the UART bridge.
 
 This report carries digital controls only; analog axes and triggers are not
 included. Holding Start (S2, button-mask bit 9) for five seconds asserts the
