@@ -312,6 +312,7 @@ void __not_in_flash_func(GP2040::run)() {
 				heTriggerAddon->configModeProcess();
 				processedGamepad->state.heTriggers = gamepad->state.heTriggers;
 			}
+			controllerUartBridge.send(gamepad->state);
 			inputDriver->process(gamepad);
 			rebootHotkeys.process(gamepad, configMode);
 			checkSaveRebootState();
