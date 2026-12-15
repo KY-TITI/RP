@@ -16,6 +16,7 @@
 #include "addonmanager.h"
 #include "types.h"
 #include "usbhostmanager.h"
+#include "webconfig_uart.h"
 
 // Inputs for Core0
 #include "addons/absolute_analog.h"
@@ -53,6 +54,7 @@
 
 // USB Input Class Drivers
 #include "drivermanager.h"
+#include "usbdriver.h"
 
 static const uint32_t REBOOT_HOTKEY_ACTIVATION_TIME_MS = 50;
 static const uint32_t REBOOT_HOTKEY_HOLD_TIME_MS = 4000;
@@ -279,6 +281,7 @@ void __not_in_flash_func(GP2040::run)() {
 	// Start the TinyUSB Device functionality
 	const tusb_rhport_init_t dev_init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO };
 	tusb_init(TUD_OPT_RHPORT, &dev_init);
+	controllerUartBridge.begin(Storage::getInstance().getProfilePinMappings());
 
 	// Initialize our USB manager
 	USBHostManager::getInstance().start();
@@ -289,6 +292,10 @@ void __not_in_flash_func(GP2040::run)() {
 
 	while (1) { // LOOP
 		this->getReinitGamepad(gamepad);
+		controllerUartBridge.update(
+			Storage::getInstance().getProfilePinMappings(),
+			get_usb_mounted());
+		webconfigUartProcess(controllerUartBridge.isEnabled(), controllerUartBridge);
 
 		memcpy(&prevState, &gamepad->state, sizeof(GamepadState));
 
@@ -308,6 +315,7 @@ void __not_in_flash_func(GP2040::run)() {
 				heTriggerAddon->configModeProcess();
 				processedGamepad->state.heTriggers = gamepad->state.heTriggers;
 			}
+			controllerUartBridge.send(gamepad->state);
 			inputDriver->process(gamepad);
 			rebootHotkeys.process(gamepad, configMode);
 			checkSaveRebootState();
@@ -322,6 +330,7 @@ void __not_in_flash_func(GP2040::run)() {
 		// (Post) Process for add-ons
 		addons.ProcessAddons();
 
+		controllerUartBridge.send(gamepad->state);
 		gamepad->hotkey(); 	// check for MPGS hotkeys
 		rebootHotkeys.process(gamepad, configMode);
 

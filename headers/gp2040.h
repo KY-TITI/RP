@@ -17,6 +17,7 @@
 #include "addonmanager.h"
 #include "eventmanager.h"
 #include "gpdriver.h"
+#include "controller_uart_bridge.h"
 
 #include "pico/types.h"
 
@@ -31,6 +32,7 @@ public:
 private:
     Gamepad snapshot;
     AddonManager addons;
+    ControllerUartBridge controllerUartBridge;
     HETriggerAddon* heTriggerAddon = nullptr;
     // GPIO debouncer
     void debounceGpioGetAll();

@@ -192,6 +192,7 @@ add_compile_definitions(PICO_STACK_SIZE=0x1000)
 add_executable(${PROJECT_NAME}
 src/main.cpp
 src/gp2040.cpp
+src/controller_uart_bridge.cpp
 src/gp2040aux.cpp
 src/gamepad.cpp
 src/gamepad/GamepadState.cpp
