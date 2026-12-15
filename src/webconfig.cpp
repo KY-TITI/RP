@@ -12,6 +12,7 @@
 #include "rebootmodes.h"
 #include "system.h"
 #include "config_utils.h"
+#include "controller_uart_bridge.h"
 #include "types.h"
 #include "version.h"
 
@@ -3915,7 +3916,7 @@ void uartWebSendResponseChunk()
 }
 }
 
-void webconfigUartProcess(bool uartEnabled)
+void webconfigUartProcess(bool uartEnabled, ControllerUartBridge& controllerUartBridge)
 {
 	if (!uartEnabled)
 	{
@@ -3946,6 +3947,9 @@ void webconfigUartProcess(bool uartEnabled)
 	while (uart_is_readable(uart1))
 	{
 		const uint8_t value = static_cast<uint8_t>(uart_getc(uart1));
+		if (controllerUartBridge.consumeControlAckByte(value))
+			continue;
+
 		if (uartWebRequestLength == 0)
 		{
 			if (value != UART_WEB_REQUEST_SYNC)

@@ -54,6 +54,7 @@
 
 // USB Input Class Drivers
 #include "drivermanager.h"
+#include "usbdriver.h"
 
 static const uint32_t REBOOT_HOTKEY_ACTIVATION_TIME_MS = 50;
 static const uint32_t REBOOT_HOTKEY_HOLD_TIME_MS = 4000;
@@ -103,7 +104,6 @@ void GP2040::setup() {
 	// now we can load the latest configured profile, which will map the
 	// new set of GPIOs to use...
     this->initializeStandardGpio();
-	controllerUartBridge.update(Storage::getInstance().getProfilePinMappings());
 
 	// Initialize our ADC (various add-ons)
 	adc_init();
@@ -281,6 +281,7 @@ void __not_in_flash_func(GP2040::run)() {
 	// Start the TinyUSB Device functionality
 	const tusb_rhport_init_t dev_init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO };
 	tusb_init(TUD_OPT_RHPORT, &dev_init);
+	controllerUartBridge.begin(Storage::getInstance().getProfilePinMappings());
 
 	// Initialize our USB manager
 	USBHostManager::getInstance().start();
@@ -291,8 +292,10 @@ void __not_in_flash_func(GP2040::run)() {
 
 	while (1) { // LOOP
 		this->getReinitGamepad(gamepad);
-		controllerUartBridge.update(Storage::getInstance().getProfilePinMappings());
-		webconfigUartProcess(controllerUartBridge.isEnabled());
+		controllerUartBridge.update(
+			Storage::getInstance().getProfilePinMappings(),
+			get_usb_mounted());
+		webconfigUartProcess(controllerUartBridge.isEnabled(), controllerUartBridge);
 
 		memcpy(&prevState, &gamepad->state, sizeof(GamepadState));
 

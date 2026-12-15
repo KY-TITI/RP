@@ -4,4 +4,6 @@
 
 #pragma once
 
-void webconfigUartProcess(bool uartEnabled);
+class ControllerUartBridge;
+
+void webconfigUartProcess(bool uartEnabled, ControllerUartBridge& controllerUartBridge);
