@@ -13,9 +13,11 @@ On each Pico boot, UART is initialized after TinyUSB starts. GP2040-CE waits up
 to five seconds for the USB device to become mounted by a host. If mounted, it
 sends the ESP32-S3 a sleep command and waits for a valid acknowledgement before
 stopping UART. It leaves UART running if no host mounts, sends a run command,
-and begins controller reports after the ESP32-S3 acknowledges. Control
-commands are retried every 100 ms until acknowledged. A sleep acknowledgement
-is followed by a 250 ms guard interval before the Pico deinitializes UART.
+and begins controller reports after the ESP32-S3 acknowledges. Each control
+command is sent once. If no acknowledgement arrives, the Pico keeps UART
+enabled and waits without retransmitting or sending controller reports. A
+sleep acknowledgement is followed by a 250 ms guard interval before the Pico
+deinitializes UART.
 
 The control command frame is `0xA9`, command (`1` run, `2` deep sleep), and
 CRC-8/ATM over the first two bytes. The ESP32-S3 replies with `0xAA`, the

@@ -15,7 +15,6 @@ constexpr uint UART_BAUD_RATE = 1000000;
 constexpr int64_t PACKET_INTERVAL_US = 1000;
 constexpr int64_t HOTKEY_HOLD_US = 5000000;
 constexpr int64_t USB_ENUMERATION_TIMEOUT_US = 5000000;
-constexpr int64_t CONTROL_RETRY_INTERVAL_US = 100000;
 constexpr int64_t UART_SHUTDOWN_GRACE_US = 250000;
 constexpr uint8_t PACKET_SYNC = 0xA5;
 constexpr uint8_t CONTROL_COMMAND_SYNC = 0xA9;
@@ -74,7 +73,6 @@ void ControllerUartBridge::sendControlCommand(uint8_t command)
 	uart_write_blocking(uart1, packet, 2);
 	uart_write_blocking(uart1, &crc, 1);
 	requestedCommand = command;
-	lastCommandTime = get_absolute_time();
 }
 
 void ControllerUartBridge::stopUart()
@@ -119,19 +117,7 @@ void ControllerUartBridge::update(const GpioMappingInfo* pinMappings, bool usbMo
 			break;
 
 		case State::WAITING_FOR_RUN_ACK:
-			if (is_nil_time(lastCommandTime) ||
-				absolute_time_diff_us(lastCommandTime, now) >= CONTROL_RETRY_INTERVAL_US)
-			{
-				sendControlCommand(CONTROL_COMMAND_RUN);
-			}
-			break;
-
 		case State::WAITING_FOR_SLEEP_ACK:
-			if (is_nil_time(lastCommandTime) ||
-				absolute_time_diff_us(lastCommandTime, now) >= CONTROL_RETRY_INTERVAL_US)
-			{
-				sendControlCommand(CONTROL_COMMAND_SLEEP);
-			}
 			break;
 
 		case State::WAITING_TO_SHUTDOWN:

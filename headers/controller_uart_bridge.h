@@ -40,7 +40,6 @@ private:
 	uint8_t ackPacket[3] = {};
 	uint8_t ackPacketLength = 0;
 	absolute_time_t decisionStarted = nil_time;
-	absolute_time_t lastCommandTime = nil_time;
 	absolute_time_t shutdownTime = nil_time;
 	absolute_time_t lastSendTime = nil_time;
 	absolute_time_t startHoldTime = nil_time;
